@@ -111,9 +111,9 @@ local function fillStruct(o, dtSim)
   o.time = 0 -- not used atm
   o.car = "beam"
   o.flags = OG_KM + OG_BAR + (electrics.values.turboBoost and OG_TURBO or 0)
-  o.gear = electrics.values.gearIndex + 1 -- reverse = 0 here
+  o.gear = (electrics.values.gearIndex or 0) + 1 -- reverse = 0 here
   o.plid = 0
-  o.speed = electrics.values.wheelspeed or electrics.values.airspeed
+  o.speed = electrics.values.wheelspeed or electrics.values.airspeed or 0
   o.rpm = electrics.values.rpm or 0
   o.turbo = (electrics.values.turboBoost or 0) / 14.504
   o.engTemp = electrics.values.watertemp or 0
@@ -162,9 +162,9 @@ local function fillStruct(o, dtSim)
     end
   end
 
-  o.throttle = electrics.values.throttle
-  o.brake = electrics.values.brake
-  o.clutch = electrics.values.clutch
+  o.throttle = electrics.values.throttle or 0
+  o.brake = electrics.values.brake or 0
+  o.clutch = electrics.values.clutch or 0
   o.display1 = "" -- TODO
   o.display2 = "" -- TODO
   o.id = 0 -- TODO
@@ -224,7 +224,7 @@ local function fillStruct(o, dtSim)
     o.cruiseMode = o.cruiseMode + 4
   end
 
-  o.fuelCapacity = electrics.values.fuelCapacity
+  o.fuelCapacity = electrics.values.fuelCapacity or 0
 
   local brakeOverheat = false
   local wheelNames = {}
@@ -278,8 +278,8 @@ local function fillStruct(o, dtSim)
     o.dashLights = bit.bor(o.dashLights, DL_BEACON) if electrics.values.lightbar ~= 0 then o.showLights = bit.bor(o.showLights, DL_BEACON) end
   end
 
-  o.ignitionState = electrics.values.ignitionLevel
-  o.engineState = electrics.values.engineRunning
+  o.ignitionState = electrics.values.ignitionLevel or 0
+  o.engineState = electrics.values.engineRunning or 0
 
   if obj and obj.getEnvTemperature then
     o.envTemp = (obj:getEnvTemperature() - 273.15)

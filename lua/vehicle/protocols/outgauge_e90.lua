@@ -53,7 +53,7 @@ local function getStructDefinition()
     int            id;              // optional - only if OutGauge ID is specified
     char           gearExt;         // 'M' = semi-automatic, 'S' = sport mode, 'P' = park, 'A' = automatic, 'N' = none
     float          cruiseSpeed;     // M/S
-    unsigned       cruiseMode;      // Inactive:0, Active:1
+    unsigned       statusFlags;     // Cruise control and coasting, see fillStruct
     float          fuelCapacity;    // L
     unsigned short ignitionState;   // Off:0, Accessory:1, On:2, Starter:3
     unsigned short engineState;     // Off:0, Running:1
@@ -67,6 +67,7 @@ local OG_CTRL  =     2  -- key // N/A
 local OG_TURBO =  8192  -- show turbo gauge
 local OG_KM    = 16384  -- if not set - user prefers MILES
 local OG_BAR   = 32768  -- if not set - user prefers PSI
+-- Bits 8-9: drive mode (0 unknown, 1 comfort, 2 sport, 3 sport+)
 
 -- DL_x - bits for dashLights and showLights
 local DL_SHIFT        = 2 ^ 0    -- shift light
@@ -101,6 +102,29 @@ local DL_DOOROPEN_RR  = 2 ^ 28   -- rear right door open
 local DL_TAILGATEOPEN = 2 ^ 29   -- tailgate open
 local DL_TC_DISABLED  = 2 ^ 30   -- tc switched off
 local DL_ESC_DISABLED = 2 ^ 31   -- esc switched off
+
+-- Drive mode and stability off light of a drive mode key, nil for modes that are not about
+-- driving dynamics (transfer case, diff locks)
+local function driveModeOf(key)
+  key = string.lower(key)
+  if key == "off" or key == "2wd" then return 0, DL_ESC_DISABLED end
+  if key == "drift" or key == "offroad" then return 0, DL_TC_DISABLED end
+  if key == "track" or key == "race" or key == "topspeed" then return 3 end
+  if string.find(key, "sport", 1, true) then return string.sub(key, -1) == "+" and 3 or 2 end
+  if key == "comfort" or key == "street" then return 1 end
+  return nil
+end
+
+local function currentDriveMode()
+  for _, c in ipairs(controller.getControllersByType("driveModes")) do
+    local key = c.getCurrentDriveModeKey()
+    if key then
+      local mode, stabilityOffFlag = driveModeOf(key)
+      if mode then return mode, stabilityOffFlag end
+    end
+  end
+  return 0, nil
+end
 
 local function fillStruct(o, dtSim)
   if not electrics.values.watertemp then
@@ -184,8 +208,14 @@ local function fillStruct(o, dtSim)
     o.gearExt = string.byte("A") -- Automatic
   end
 
+  -- statusFlags:
+  -- Bit 0: Cruise control active
+  -- Bit 1: ACC has vehicle ahead
+  -- Bit 2: Collision warning
+  -- Bits 3-5: ACC following time (0.5s->1, 1.0-1.5s->2, 2.0-2.5s->3, 3.0s->4)
+  -- Bit 6: Coasting
   o.cruiseSpeed = electrics.values.cruiseControlTarget or 0
-  o.cruiseMode = electrics.values.cruiseControlActive == nil and 0
+  o.statusFlags = electrics.values.cruiseControlActive == nil and 0
     or electrics.values.cruiseControlActive == 0 and 0
     or 1
 
@@ -200,10 +230,6 @@ local function fillStruct(o, dtSim)
     -- Override cruise control values with ACC data
     o.cruiseSpeed = accTargetSpeed
 
-    -- Pack ACC data into cruiseMode:
-    -- Bit 0: Active (1)
-    -- Bit 1: Has vehicle ahead
-    -- Bits 3-5: Following time (0.5s->1, 1.0-1.5s->2, 2.0-2.5s->3, 3.0s->4)
     local followingTimeCode
     if accFollowingTime <= 0.5 then
       followingTimeCode = 1
@@ -215,13 +241,12 @@ local function fillStruct(o, dtSim)
       followingTimeCode = 4
     end
 
-    o.cruiseMode = 1 + (accHasVehicleAhead * 2) + (followingTimeCode * 8)
+    o.statusFlags = 1 + (accHasVehicleAhead * 2) + (followingTimeCode * 8)
   end
 
-  -- Add collision warning bit (Bit 2) if present
   local collisionWarning = electrics.values.collisionWarning
   if collisionWarning and collisionWarning ~= 0 then
-    o.cruiseMode = o.cruiseMode + 4
+    o.statusFlags = o.statusFlags + 4
   end
 
   o.fuelCapacity = electrics.values.fuelCapacity or 0
@@ -285,6 +310,19 @@ local function fillStruct(o, dtSim)
     o.envTemp = (obj:getEnvTemperature() - 273.15)
   else
     o.envTemp = 20
+  end
+
+  -- Coasting, same rule as the efficiency bar of the ETK cars
+  if (electrics.values.engineRunning or 0) ~= 0 and (electrics.values.engineLoad or 1) <= 0
+    and (electrics.values.wheelspeed or 0) >= 1 then
+    o.statusFlags = o.statusFlags + 64
+  end
+
+  local driveMode, stabilityOffFlag = currentDriveMode()
+  o.flags = o.flags + driveMode * 256
+  if stabilityOffFlag then
+    o.dashLights = bit.bor(o.dashLights, stabilityOffFlag)
+    o.showLights = bit.bor(o.showLights, stabilityOffFlag)
   end
 
   local doorLights = {

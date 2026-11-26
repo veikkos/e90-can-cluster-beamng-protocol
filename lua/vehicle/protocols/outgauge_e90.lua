@@ -67,7 +67,7 @@ local OG_CTRL  =     2  -- key // N/A
 local OG_TURBO =  8192  -- show turbo gauge
 local OG_KM    = 16384  -- if not set - user prefers MILES
 local OG_BAR   = 32768  -- if not set - user prefers PSI
--- Bits 8-9: drive mode (0 unknown, 1 comfort, 2 sport, 3 sport+)
+-- Bits 8-10: drive mode (0 unknown, 1 comfort, 2 sport, 3 sport+, 4 eco)
 
 -- DL_x - bits for dashLights and showLights
 local DL_SHIFT        = 2 ^ 0    -- shift light
@@ -112,6 +112,7 @@ local function driveModeOf(key)
   if key == "track" or key == "race" or key == "topspeed" then return 3 end
   if string.find(key, "sport", 1, true) then return string.sub(key, -1) == "+" and 3 or 2 end
   if key == "comfort" or key == "street" then return 1 end
+  if string.find(key, "eco", 1, true) then return 4 end
   return nil
 end
 
@@ -214,6 +215,7 @@ local function fillStruct(o, dtSim)
   -- Bit 2: Collision warning
   -- Bits 3-5: ACC following time (0.5s->1, 1.0-1.5s->2, 2.0-2.5s->3, 3.0s->4)
   -- Bit 6: Coasting
+  -- Bit 7: Bonnet open
   o.cruiseSpeed = electrics.values.cruiseControlTarget or 0
   o.statusFlags = electrics.values.cruiseControlActive == nil and 0
     or electrics.values.cruiseControlActive == 0 and 0
@@ -347,6 +349,15 @@ local function fillStruct(o, dtSim)
           o.showLights = bit.bor(o.showLights, door.flag)
         end
       end
+  end
+
+  -- Bonnet open when either the latch or the safety catch is released
+  for _, name in ipairs({ "hoodLatchCoupler_notAttached", "hoodCatchCoupler_notAttached" }) do
+    local val = electrics.values[name]
+    if val ~= nil and val ~= 0 then
+      o.statusFlags = o.statusFlags + 128
+      break
+    end
   end
 end
 

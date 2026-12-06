@@ -127,6 +127,38 @@ local function currentDriveMode()
   return 0, nil
 end
 
+-- Speed limit of the road under the car, in m/s, from the map's road graph. Roads without an
+-- authored limit get one the game derives from road width and type (30-120 km/h). Off the road the
+-- last limit stays, like a sign recognition camera keeps the last sign it saw.
+local speedLimitTimer = 0
+local speedLimit = 0
+
+local function updateSpeedLimit(dt)
+  speedLimitTimer = speedLimitTimer - dt
+  if speedLimitTimer > 0 then return end
+  speedLimitTimer = 0.25
+
+  -- The vehicle only gets the road graph on request (normally the AI asks for it)
+  local mapData = mapmgr and mapmgr.mapData
+  if not (mapData and mapData.graph) then
+    speedLimit = 0
+    if mapmgr then mapmgr.requestMap() end
+    speedLimitTimer = 2
+    return
+  end
+
+  local n1, n2, dist = mapmgr.findBestRoad()
+  if not (n1 and n2) then return end
+  local radius = math.max(mapData.radius[n1] or 0, mapData.radius[n2] or 0)
+  if dist > radius then return end
+
+  local edge = (mapData.graph[n1] or {})[n2] or (mapData.graph[n2] or {})[n1]
+  local limit = edge and edge.speedLimit
+  if limit and limit > 0 and limit < math.huge then
+    speedLimit = limit
+  end
+end
+
 local function fillStruct(o, dtSim)
   if not electrics.values.watertemp then
     -- vehicle not completly initialized, skip sending package
@@ -216,6 +248,7 @@ local function fillStruct(o, dtSim)
   -- Bits 3-5: ACC following time (0.5s->1, 1.0-1.5s->2, 2.0-2.5s->3, 3.0s->4)
   -- Bit 6: Coasting
   -- Bit 7: Bonnet open
+  -- Bits 8-15: Traffic sign speed limit, km/h / 5, 0 = none
   o.cruiseSpeed = electrics.values.cruiseControlTarget or 0
   o.statusFlags = electrics.values.cruiseControlActive == nil and 0
     or electrics.values.cruiseControlActive == 0 and 0
@@ -359,6 +392,10 @@ local function fillStruct(o, dtSim)
       break
     end
   end
+
+  updateSpeedLimit(dtSim or 0)
+  local speedLimitSteps = math.min(math.floor(speedLimit * 3.6 / 5 + 0.5), 255)
+  o.statusFlags = o.statusFlags + speedLimitSteps * 256
 end
 
 M.init = init

@@ -249,6 +249,10 @@ local function fillStruct(o, dtSim)
   -- Bit 6: Coasting
   -- Bit 7: Bonnet open
   -- Bits 8-15: Traffic sign speed limit, km/h / 5, 0 = none
+  -- Bit 16: High beam assistant active
+  -- Bit 17: Lane line seen on the left of the car
+  -- Bit 18: Lane line seen on the right of the car
+  -- Bit 19: Lane camera available
   o.cruiseSpeed = electrics.values.cruiseControlTarget or 0
   o.statusFlags = electrics.values.cruiseControlActive == nil and 0
     or electrics.values.cruiseControlActive == 0 and 0
@@ -396,6 +400,20 @@ local function fillStruct(o, dtSim)
   updateSpeedLimit(dtSim or 0)
   local speedLimitSteps = math.min(math.floor(speedLimit * 3.6 / 5 + 0.5), 255)
   o.statusFlags = o.statusFlags + speedLimitSteps * 256
+
+  -- High beam assistant and lane camera, from the same "driver_assistance_angelo234" fork
+  if (electrics.values.highBeamAssist or 0) ~= 0 then
+    o.statusFlags = o.statusFlags + 65536
+  end
+  if (electrics.values.laneLineLeft or 0) ~= 0 then
+    o.statusFlags = o.statusFlags + 131072
+  end
+  if (electrics.values.laneLineRight or 0) ~= 0 then
+    o.statusFlags = o.statusFlags + 262144
+  end
+  if (electrics.values.laneCamera or 0) ~= 0 then
+    o.statusFlags = o.statusFlags + 524288
+  end
 end
 
 M.init = init
